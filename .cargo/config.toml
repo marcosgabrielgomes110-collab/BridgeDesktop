@@ -1,0 +1,5 @@
+# BridgeDesktop — Configuração de build
+#
+# Linux:   cargo build --release --no-default-features
+# Windows: powershell -File build.ps1 -release
+#          (O script define CFLAGS/CXXFLAGS=/MT para linkar CRT estaticamente)

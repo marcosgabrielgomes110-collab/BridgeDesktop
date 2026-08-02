@@ -1,0 +1,156 @@
+import { Button, LineEdit, TabWidget, VerticalBox, HorizontalBox, GroupBox } from "std-widgets.slint";
+
+export component AppWindow inherits Window {
+    title: "BridgeDesktop";
+    preferred-width: 960px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 380px;
+
+    // ---- Estado da aba Host ----
+    in-out property <string> host-port: "9999";
+    in-out property <string> host-monitor: "0";
+    in-out property <string> host-fps: "60";
+    in property <string> host-password: "";
+    in property <string> host-status: "Stopped";
+    in property <bool> host-running: false;
+
+    // ---- Estado da aba Client ----
+    in-out property <string> client-address: "127.0.0.1:9999";
+    in-out property <string> client-password: "";
+    in property <string> client-status: "Disconnected";
+    in property <bool> client-connected: false;
+    in property <image> video-frame;
+
+    // ---- Callbacks para o Rust ----
+    callback start-host();
+    callback stop-host();
+    callback connect-client();
+    callback disconnect-client();
+    callback mouse-moved(length, length, length, length); // mx, my, largura-área, altura-área
+    callback mouse-button(int, bool);                      // botão(0=esq, 1=dir, 2=meio), pressionado
+    callback mouse-scroll(length, length);                 // dx, dy
+    callback key-event(string, bool);                      // texto, pressionado
+
+    TabWidget {
+        Tab {
+            title: "Host";
+            VerticalBox {
+                padding: 12px;
+                spacing: 10px;
+                GroupBox {
+                    title: "Server";
+                    VerticalBox {
+                        spacing: 8px;
+                        HorizontalBox {
+                            Text { text: "Port:"; vertical-alignment: center; width: 70px; }
+                            LineEdit { text <=> root.host-port; enabled: !root.host-running; }
+                        }
+                        HorizontalBox {
+                            Text { text: "Monitor:"; vertical-alignment: center; width: 70px; }
+                            LineEdit { text <=> root.host-monitor; enabled: !root.host-running; }
+                        }
+                        HorizontalBox {
+                            Text { text: "FPS:"; vertical-alignment: center; width: 70px; }
+                            LineEdit { text <=> root.host-fps; enabled: !root.host-running; }
+                        }
+                        HorizontalBox {
+                            Text { text: "Password:"; vertical-alignment: center; width: 70px; }
+                            Text {
+                                text: root.host-password == "" ? "(generated on start)" : root.host-password;
+                                font-size: 16px;
+                                color: #4fc3f7;
+                                vertical-alignment: center;
+                            }
+                        }
+                        HorizontalBox {
+                            Button {
+                                text: root.host-running ? "Stop" : "Start Host";
+                                primary: !root.host-running;
+                                clicked => {
+                                    if (root.host-running) { root.stop-host(); }
+                                    else { root.start-host(); }
+                                }
+                            }
+                            Text { text: root.host-status; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Tab {
+            title: "Client";
+            VerticalBox {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalBox {
+                    Text { text: "Address:"; vertical-alignment: center; width: 70px; }
+                    LineEdit { text <=> root.client-address; enabled: !root.client-connected; }
+                    Text { text: "Password:"; vertical-alignment: center; }
+                    LineEdit {
+                        text <=> root.client-password;
+                        enabled: !root.client-connected;
+                        input-type: password;
+                    }
+                    Button {
+                        text: root.client-connected ? "Stop" : "Connect";
+                        primary: !root.client-connected;
+                        clicked => {
+                            if (root.client-connected) { root.disconnect-client(); }
+                            else { root.connect-client(); }
+                        }
+                    }
+                }
+                Text { text: root.client-status; }
+
+                Rectangle {
+                    background: #000000;
+                    vertical-stretch: 1;
+                    horizontal-stretch: 1;
+
+                    Image {
+                        source: root.video-frame;
+                        image-fit: contain;
+                        width: 100%;
+                        height: 100%;
+                    }
+
+                    fs := FocusScope {
+                        enabled: root.client-connected;
+                        key-pressed(e) => {
+                            root.key-event(e.text, true);
+                            accept
+                        }
+                        key-released(e) => {
+                            root.key-event(e.text, false);
+                            accept
+                        }
+
+                        TouchArea {
+                            mouse-cursor: crosshair;
+                            moved => {
+                                fs.focus();
+                                root.mouse-moved(self.mouse-x, self.mouse-y, self.width, self.height);
+                            }
+                            pointer-event(e) => {
+                                fs.focus();
+                                if (e.kind == PointerEventKind.down || e.kind == PointerEventKind.up) {
+                                    root.mouse-moved(self.mouse-x, self.mouse-y, self.width, self.height);
+                                    root.mouse-button(
+                                        e.button == PointerEventButton.right ? 1
+                                            : (e.button == PointerEventButton.middle ? 2 : 0),
+                                        e.kind == PointerEventKind.down);
+                                }
+                            }
+                            scroll-event(e) => {
+                                root.mouse-scroll(e.delta-x, e.delta-y);
+                                accept
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

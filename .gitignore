@@ -1,0 +1,31 @@
+# Artefatos de build do Rust/Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Binários finais distribuídos
+/bin/
+/../bin/
+
+# Logs de build
+build.log
+*.log
+
+# Arquivos gerados pela UI (Slint) em tempo de build
+# (mantidos apenas em target/, mas por segurança:)
+*.slint.rs
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+
+# Editores / IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Ambiente
+.env
+.env.local
