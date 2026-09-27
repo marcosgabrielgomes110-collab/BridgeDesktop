@@ -209,6 +209,15 @@ impl Reassembler {
     /// Envia um payload de fragmento (os bytes após o cabeçalho externo).
     pub fn push(&mut self, data: &[u8]) -> Result<Reassembled> {
         let (hdr, chunk) = FragHeader::unpack(data)?;
+        // O fragmento de paridade usa frag_idx == frag_total por construção,
+        // então só os fragmentos de dados precisam de idx < total.
+        if hdr.frag_total == 0 || (!hdr.is_parity() && hdr.frag_idx >= hdr.frag_total) {
+            bail!(
+                "invalid fragment header: idx={} total={}",
+                hdr.frag_idx,
+                hdr.frag_total
+            );
+        }
         self.order += 1;
         let seq = self.order;
 

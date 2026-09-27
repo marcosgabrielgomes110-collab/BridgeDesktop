@@ -199,17 +199,20 @@ impl UdpSocket {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::crypto::derive_key;
+    use crate::core::crypto::{derive_key, DIR_CLIENT_TO_HOST, DIR_HOST_TO_CLIENT};
 
-    fn pair(password: &str) -> (Cipher, Cipher) {
+    /// Cifras de uma ponta: (enc da direção que ela envia, dec da que ela recebe).
+    /// As direções precisam ser opostas entre a e b — é o que impede reutilização
+    /// de nonce entre os dois lados, que compartilham a mesma chave.
+    fn ciphers(password: &str, enc_dir: u32, dec_dir: u32) -> (Cipher, Cipher) {
         let key = derive_key(password);
-        (Cipher::new(&key), Cipher::new(&key))
+        (Cipher::new(&key, enc_dir), Cipher::new(&key, dec_dir))
     }
 
     async fn connected_pair(pw: &str) -> (UdpSocket, UdpSocket) {
         let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let (a_enc, a_dec) = pair(pw);
-        let (b_enc, b_dec) = pair(pw);
+        let (a_enc, a_dec) = ciphers(pw, DIR_HOST_TO_CLIENT, DIR_CLIENT_TO_HOST);
+        let (b_enc, b_dec) = ciphers(pw, DIR_CLIENT_TO_HOST, DIR_HOST_TO_CLIENT);
         let mut a = UdpSocket::bind(addr, a_enc, a_dec).await.unwrap();
         let mut b = UdpSocket::bind(addr, b_enc, b_dec).await.unwrap();
         let a_addr = a.local_addr().unwrap();
@@ -255,8 +258,8 @@ mod tests {
     #[tokio::test]
     async fn wrong_password_is_dropped() {
         let addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let (a_enc, a_dec) = pair("right");
-        let (b_enc, b_dec) = pair("wrong");
+        let (a_enc, a_dec) = ciphers("right", DIR_HOST_TO_CLIENT, DIR_CLIENT_TO_HOST);
+        let (b_enc, b_dec) = ciphers("wrong", DIR_CLIENT_TO_HOST, DIR_HOST_TO_CLIENT);
         let mut a = UdpSocket::bind(addr, a_enc, a_dec).await.unwrap();
         let mut b = UdpSocket::bind(addr, b_enc, b_dec).await.unwrap();
         let b_addr = b.local_addr().unwrap();

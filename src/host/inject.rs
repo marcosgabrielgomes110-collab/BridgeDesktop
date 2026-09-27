@@ -36,8 +36,14 @@ impl InputSink for EnigoInjector {
     fn inject(&mut self, event: &InputEvent) -> Result<()> {
         match event {
             InputEvent::MouseMove { x, y } => {
+                // Coordenadas vêm da rede: mesma defesa do scroll, agora aqui também.
+                const MAX_COORD: i32 = 32_767;
                 self.enigo
-                    .move_mouse(*x, *y, Coordinate::Abs)
+                    .move_mouse(
+                        (*x).clamp(0, MAX_COORD),
+                        (*y).clamp(0, MAX_COORD),
+                        Coordinate::Abs,
+                    )
                     .map_err(|e| anyhow!("move_mouse: {e}"))?;
             }
             InputEvent::MouseButton { button, pressed } => {

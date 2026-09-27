@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::core::codec::{rgb_to_yuv420, Openh264Encoder, VideoEncoder};
-use crate::core::crypto::{derive_key, Cipher};
+use crate::core::crypto::{derive_key, Cipher, DIR_CLIENT_TO_HOST, DIR_HOST_TO_CLIENT};
 use crate::core::input::unpack_binary;
 use crate::host::capture::FrameSource;
 use crate::host::inject::InputSink;
@@ -130,7 +130,6 @@ fn downscale_rgb(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<
         let xr = sw / dw;
         let yr = sh / dh;
         let n = (xr * yr) as u32;
-        let shift = n.trailing_zeros(); // n sempre é potência de 2 se dims forem pares x2
         for oy in 0..dh {
             let sy0 = oy * yr;
             for ox in 0..dw {
@@ -148,9 +147,12 @@ fn downscale_rgb(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<
                     }
                 }
                 let d = (oy * dw + ox) * 3;
-                dst[d] = (r >> shift) as u8;
-                dst[d + 1] = (g >> shift) as u8;
-                dst[d + 2] = (b >> shift) as u8;
+                // Divide por n, não desloca: `>> trailing_zeros()` só equivale a
+                // dividir quando n é potência de 2. Com scale=0.2 em 1920x1080
+                // (n=25) o shift zerava e a soma estourava o u8, corrompendo a cor.
+                dst[d] = (r / n) as u8;
+                dst[d + 1] = (g / n) as u8;
+                dst[d + 2] = (b / n) as u8;
             }
         }
     } else {
@@ -280,7 +282,12 @@ async fn run_host(
 ) -> Result<()> {
     let key = derive_key(&cfg.password);
     let bind: SocketAddr = format!("0.0.0.0:{}", cfg.port).parse()?;
-    let mut sock = UdpSocket::bind(bind, Cipher::new(&key), Cipher::new(&key)).await?;
+    let mut sock = UdpSocket::bind(
+        bind,
+        Cipher::new(&key, DIR_HOST_TO_CLIENT),
+        Cipher::new(&key, DIR_CLIENT_TO_HOST),
+    )
+    .await?;
     let _ = tx.send(HostEvent::Listening(sock.local_addr()?));
 
     // Aguarda handshake do cliente.
@@ -428,4 +435,32 @@ pub fn default_backends(cfg: &HostConfig) -> Result<(Box<dyn FrameSource>, Box<d
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn default_backends(_cfg: &HostConfig) -> Result<(Box<dyn FrameSource>, Box<dyn InputSink>)> {
     Err(anyhow::anyhow!("host backends not yet implemented on this platform"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::downscale_rgb;
+
+    /// Regressão: o caminho rápido dividia com `>> trailing_zeros()`, que só
+    /// equivale a dividir quando xr*yr é potência de 2. Com 6x6 -> 2x2 o fator
+    /// é 9, o deslocamento zerava e a soma (2295) estourava o u8 — branco virava
+    /// 247. Este teste falha no código antigo.
+    #[test]
+    fn downscale_handles_non_power_of_two_factor() {
+        let src = vec![255u8; 6 * 6 * 3];
+        let out = downscale_rgb(&src, 6, 6, 2, 2);
+        assert_eq!(out.len(), 2 * 2 * 3);
+        assert!(
+            out.iter().all(|&v| v == 255),
+            "branco uniforme tem que continuar branco, veio {out:?}"
+        );
+    }
+
+    /// O caso comum (scale 0.5 → fator 4, potência de 2) continua correto.
+    #[test]
+    fn downscale_power_of_two_factor_averages() {
+        let src = vec![100u8; 2 * 2 * 3];
+        let out = downscale_rgb(&src, 2, 2, 1, 1);
+        assert_eq!(out, vec![100, 100, 100]);
+    }
 }

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use crate::core::codec::{DecodedFrame, Openh264Decoder, VideoDecoder};
-use crate::core::crypto::{derive_key, Cipher};
+use crate::core::crypto::{derive_key, Cipher, DIR_CLIENT_TO_HOST, DIR_HOST_TO_CLIENT};
 use crate::core::input::{pack_binary, InputEvent};
 use crate::protocol::packet::{PKT_CLOSE, PKT_CONNECT, PKT_VIDEO};
 use crate::protocol::transport::UdpSocket;
@@ -107,7 +107,12 @@ async fn run_client(
 ) -> Result<()> {
     let key = derive_key(&cfg.password);
     let bind: SocketAddr = "0.0.0.0:0".parse()?;
-    let mut sock = UdpSocket::bind(bind, Cipher::new(&key), Cipher::new(&key)).await?;
+    let mut sock = UdpSocket::bind(
+        bind,
+        Cipher::new(&key, DIR_CLIENT_TO_HOST),
+        Cipher::new(&key, DIR_HOST_TO_CLIENT),
+    )
+    .await?;
     sock.connect(cfg.addr);
     sock.sendto(cfg.addr, PKT_CONNECT, b"connect").await?;
 

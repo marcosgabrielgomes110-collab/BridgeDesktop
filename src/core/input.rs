@@ -143,11 +143,10 @@ fn encode_signed_varint(n: i64) -> Vec<u8> {
 
 fn decode_signed_varint(data: &[u8], offset: usize) -> Result<(i64, usize)> {
     let (zigzag, offset) = decode_varint(data, offset)?;
-    let value = if zigzag & 1 != 0 {
-        -(zigzag.div_ceil(2) as i64)
-    } else {
-        (zigzag / 2) as i64
-    };
+    // Decode zigzag sem overflow. A forma `-(div_ceil(2) as i64)` estoura com
+    // zigzag = u64::MAX (negar i64::MIN): panicava em debug e permitia derrubar
+    // o host com 10 bytes de varint.
+    let value = ((zigzag >> 1) as i64) ^ -((zigzag & 1) as i64);
     Ok((value, offset))
 }
 
